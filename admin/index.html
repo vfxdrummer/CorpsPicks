@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corps Picks Admin</title>
+<script>
+// Supabase dashboard > Project Settings > API Keys. Use the publishable key, never the secret key.
+const CONFIG = { url: "https://lxcuwkveoskqkvuknvsa.supabase.co", publishableKey: "sb_publishable_wXUWq_GC3_MfbnZjmsVC4A_-NfK00_i" };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+  integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<style>
+:root { color-scheme: light dark; --bg:#f6f7f6; --card:#fff; --text:#17201c; --dim:#5b6761; --line:#d5dbd8; --accent:#176b4f; --on:#fff; --bad:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#121614; --card:#1b211e; --text:#e8edea; --dim:#9daaa3; --line:#35403a; --accent:#66cca3; --on:#0c1a14; --bad:#ff9d94; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 96px; }
+header { display:flex; align-items:center; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+h1 { font-size:24px; margin:0; margin-right:auto; }
+h2 { font-size:18px; margin:28px 0 12px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+label { display:block; font-size:14px; color:var(--dim); }
+label.check { display:flex; gap:8px; align-items:center; color:var(--text); font-size:16px; margin-top:14px; }
+input, select, textarea { width:100%; margin-top:4px; padding:9px 10px; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+input[type=checkbox] { width:18px; height:18px; margin:0; }
+textarea { min-height:150px; resize:vertical; }
+button { font:inherit; padding:9px 14px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+button.main { background:var(--accent); color:var(--on); border-color:var(--accent); }
+button.danger { color:var(--bad); }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+.event { display:flex; gap:12px; align-items:center; width:100%; text-align:left; margin-bottom:8px; padding:12px 14px; }
+.event span:first-child { flex:1; }
+.dim { color:var(--dim); font-size:14px; }
+#message { position:sticky; top:0; z-index:2; padding:10px 14px; margin-bottom:14px; border-radius:7px; background:var(--card); border:1px solid var(--accent); }
+#message.bad { border-color:var(--bad); color:var(--bad); }
+.score { display:grid; grid-template-columns:1fr 130px; gap:12px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); color:var(--text); font-size:16px; }
+.score input { margin:0; font-variant-numeric:tabular-nums; text-align:right; }
+</style>
+</head>
+<body>
+<main>
+  <header id="header"></header>
+  <div id="message" role="status" hidden></div>
+  <div id="view"></div>
+</main>
+<script>
+const ZONES = [["America/New_York","Eastern"],["America/Chicago","Central"],["America/Denver","Mountain"],
+  ["America/Phoenix","Arizona"],["America/Los_Angeles","Pacific"],["America/Anchorage","Alaska"],["Pacific/Honolulu","Hawaii"]];
+const EVENT_FIELDS = "id,circuit,name,city,time_zone,starts_at,time_confirmed,points_multiplier,published," +
+  "contests(id,name,locks_at,position,entries(position,score,ensembles(id,name,hometown)))";
+const CLASS_NAMES = {
+  dci: ["World Class", "Open Class", "All-Age Class"],
+  wgi: ["Guard", "Percussion", "Winds"].flatMap(d => ["Scholastic", "Independent"].flatMap(k => ["A", "Open", "World"].map(c => `${d} · ${k} ${c}`)))
+};
+const $ = id => document.getElementById(id);
+let db, events = [], dirty = false;
+
+// Builds an element. Text always goes in as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key in node) node[key] = value; else node.setAttribute(key, value);
+  }
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+const field = (label, input) => el("label", {}, label, input);
+function button(text, action, className = "") {
+  const b = el("button", { type: "button", textContent: text, className });
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await action(); } catch (error) { say(error.message || String(error), true); }
+    finally { b.disabled = false; }
+  };
+  return b;
+}
+function say(text, bad = false) {
+  $("message").textContent = text;
+  $("message").className = bad ? "bad" : "";
+  $("message").hidden = !text;
+}
+function show(title, actions, ...content) {
+  $("header").replaceChildren(el("h1", { textContent: title }), ...actions);
+  $("view").replaceChildren(...content);
+  dirty = false;
+}
+const canLeave = () => !dirty || confirm("Leave without saving your changes?");
+addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+$("view").addEventListener("input", () => { dirty = true; });
+
+async function run(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+const localTime = (iso, timeZone) => new Date(iso).toLocaleString("sv-SE",
+  { timeZone, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit" }).replace(" ", "T");
+const lineupText = contest => contest.entries.map(({ ensembles: e }) =>
+  e.hometown ? `${e.name} | ${e.hometown}` : e.name).join("\n");
+const isScored = contest => contest.entries.some(e => e.score != null);
+
+function signInView() {
+  const email = el("input", { type: "email", autocomplete: "username", required: true });
+  const password = el("input", { type: "password", autocomplete: "current-password", required: true });
+  const form = el("form", { className: "card" }, el("div", { className: "grid" }, field("Email", email), field("Password", password)),
+    el("div", { className: "row" }, el("button", { className: "main", textContent: "Sign in" })));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await run(db.auth.signInWithPassword({ email: email.value, password: password.value }));
+      say("");
+      await listView();
+    } catch (error) { say(error.message, true); }
+  };
+  show("Corps Picks Admin", [], form);
+}
+
+async function loadEvents() {
+  events = await run(db.from("events").select(EVENT_FIELDS).order("starts_at", { ascending: false }));
+  for (const event of events) {
+    event.contests.sort((a, b) => a.position - b.position);
+    for (const contest of event.contests) contest.entries.sort((a, b) => a.position - b.position);
+  }
+}
+
+async function listView() {
+  await loadEvents();
+  const rows = events.map(event => {
+    const scored = event.contests.filter(isScored).length;
+    const b = button("", () => { say(""); editView(event); }, "event");
+    b.append(
+      el("span", {}, el("strong", { textContent: event.name }), el("br"),
+        el("span", { className: "dim", textContent: `${event.circuit.toUpperCase()} · ${event.city} · ${localTime(event.starts_at, event.time_zone).replace("T", " ")}` })),
+      el("span", { className: "dim", textContent: event.published ? `${scored} of ${event.contests.length} scored` : "Draft" }));
+    return b;
+  });
+  const reports = await run(db.rpc("open_reports"));
+  show("Events", [
+    button(reports.length ? `Reports (${reports.length})` : "Reports", async () => { say(""); await reportsView(); }, reports.length ? "danger" : ""),
+    button("Sign out", async () => { await run(db.auth.signOut()); say(""); signInView(); }),
+    button("New event", () => { say(""); editView(null); }, "main")
+  ], ...(rows.length ? rows : [el("p", { className: "dim", textContent: "No events yet. Add your first one with New event." })]));
+}
+
+function back() {
+  return button("All events", async () => { if (canLeave()) { say(""); await listView(); } });
+}
+
+async function reportsView() {
+  const reports = await run(db.rpc("open_reports"));
+  const cards = reports.map(r => {
+    const what = r.kind === "league" ? "league name" : "player name";
+    const act = (action, done) => async () => {
+      await run(db.rpc("resolve_report", { p_kind: r.kind, p_user_id: r.reported_user, p_league_id: r.league_id, p_action: action }));
+      await reportsView();
+      say(done);
+    };
+    return el("div", { className: "card" },
+      el("strong", { textContent: r.text_seen }), el("br"),
+      el("span", { className: "dim", textContent: `Reported ${what} · ${r.reports} ${r.reports === 1 ? "person" : "people"} · since ${new Date(r.first_reported).toLocaleString()}` +
+        (r.kind === "player" && r.league_name ? ` · in ${r.league_name}` : "") }),
+      r.current_text && r.current_text !== r.text_seen ? el("p", { textContent: `It has since changed to "${r.current_text}".` }) : null,
+      el("div", { className: "row" },
+        button("Name is fine", act("dismiss", "Report closed.")),
+        button("Replace name", act("rename", "Name replaced."), "main"),
+        button("Ban from leagues", async () => {
+          if (confirm("Ban this player? Their name is replaced, and they're taken out of every league and can't join another. There's no undo on this page."))
+            await act("ban", "Player banned from leagues.")();
+        }, "danger")));
+  });
+  show("Reports", [back()], ...(cards.length ? cards : [el("p", { className: "dim", textContent: "No reports to look at." })]));
+}
+
+function editView(event) {
+  const zone = event?.time_zone ?? "America/New_York";
+  const circuit = el("select", {}, new Option("DCI", "dci"), new Option("WGI", "wgi"));
+  circuit.value = event?.circuit ?? "dci";
+  const name = el("input", { value: event?.name ?? "" });
+  const city = el("input", { value: event?.city ?? "", placeholder: "Allentown, PA" });
+  const starts = el("input", { type: "datetime-local", value: event ? localTime(event.starts_at, zone) : "" });
+  const timeZone = el("select", {}, ...ZONES.map(([id, label]) => new Option(label, id)));
+  if (!ZONES.some(([id]) => id === zone)) timeZone.append(new Option(zone, zone));
+  timeZone.value = zone;
+  const published = el("input", { type: "checkbox", checked: event?.published ?? false });
+  const confirmed = el("input", { type: "checkbox", checked: event?.time_confirmed ?? true });
+  const double = el("input", { type: "checkbox", checked: event?.points_multiplier === 2 });
+  const names = el("datalist", { id: "class-names" });
+  const fillNames = () => names.replaceChildren(...CLASS_NAMES[circuit.value].map(n => new Option(n, n)));
+  circuit.addEventListener("change", fillNames);
+  fillNames();
+  const classes = el("div");
+  const cards = [];
+
+  function addClass(contest) {
+    const card = { id: contest?.id ?? null, original: contest };
+    card.name = el("input", { value: contest?.name ?? "", placeholder: "World Class, or Guard · Independent A" });
+    card.name.setAttribute("list", "class-names");
+    card.locks = el("input", { type: "datetime-local", value: contest ? localTime(contest.locks_at, zone) : starts.value });
+    card.lineup = el("textarea", { value: contest ? lineupText(contest) : "", placeholder: "Name | Hometown, ST" });
+    const copy = el("select", {}, new Option("Choose a class", ""));
+    events.flatMap(e => e.circuit === circuit.value ? e.contests.map(c => [e, c]) : []).slice(0, 60)
+      .filter(([, c]) => c.id !== contest?.id && c.entries.length)
+      .forEach(([e, c]) => copy.append(new Option(`${c.name} (${e.name})`, c.id)));
+    copy.onchange = () => {
+      const source = events.flatMap(e => e.contests).find(c => c.id === copy.value);
+      if (source && (!card.lineup.value.trim() || confirm("Replace the lineup in this class?"))) card.lineup.value = lineupText(source);
+      copy.value = "";
+    };
+    card.node = el("div", { className: "card" },
+      el("div", { className: "grid" }, field("Class", card.name), field("Picks lock (venue time)", card.locks), field("Copy lineup from", copy)),
+      el("div", { className: "row" }),
+      field("Lineup, one per line. The hometown is optional once we know it.", card.lineup),
+      el("div", { className: "row" }, button("Remove class", () => {
+        if (contest && !confirm(`Remove ${contest.name}? When you save, its lineup and scores are deleted, and people's picks for it no longer count.`)) return;
+        cards.splice(cards.indexOf(card), 1);
+        card.node.remove();
+        dirty = true;
+      }, "danger")));
+    cards.push(card);
+    classes.append(card.node);
+  }
+  (event?.contests ?? [null]).forEach(addClass);
+
+  // New classes follow the start time until their own lock time is changed.
+  let previousStart = starts.value;
+  starts.addEventListener("change", () => {
+    for (const card of cards) if (!card.locks.value || card.locks.value === previousStart) card.locks.value = starts.value;
+    previousStart = starts.value;
+  });
+
+  async function save() {
+    if (!name.value.trim() || !starts.value) throw new Error("Add a name and a start time.");
+    const contests = cards.map(card => ({
+      id: card.id, name: card.name.value.trim(), locks_local: card.locks.value || starts.value,
+      lineup: card.lineup.value.split("\n").map(line => line.split("|").map(s => s.trim()))
+        .filter(([ensemble]) => ensemble).map(([ensemble, hometown = ""]) => ({ name: ensemble, hometown }))
+    }));
+    if (contests.some(c => !c.name)) throw new Error("Give every class a name.");
+    if (published.checked && (!contests.length || contests.some(c => !c.lineup.length)))
+      throw new Error("Every class needs a lineup before you publish.");
+    const id = await run(db.rpc("save_event", { payload: {
+      id: event?.id ?? null, circuit: circuit.value, name: name.value, city: city.value,
+      time_zone: timeZone.value, starts_local: starts.value, published: published.checked, contests } }));
+    await run(db.from("events").update({ time_confirmed: confirmed.checked, points_multiplier: double.checked ? 2 : 1 }).eq("id", id));
+    await loadEvents();
+    editView(events.find(e => e.id === id));
+    say(published.checked ? "Saved. It's live in the app." : "Saved as a draft.");
+  }
+
+  show(event ? event.name : "New event", [back(),
+    event?.contests.some(c => c.entries.length) ? button("Enter scores", () => { if (canLeave()) { say(""); scoresView(event); } }) : null,
+    button("Save", save, "main")].filter(Boolean),
+    el("div", { className: "card" },
+      el("div", { className: "grid" }, field("Event name", name), field("City", city), field("Circuit", circuit),
+        field("Starts (venue time)", starts), field("Venue time zone", timeZone)),
+      el("label", { className: "check" }, confirmed, "Start time is confirmed (otherwise the app shows only the date)"),
+      el("label", { className: "check" }, double, "Double points (for championships)"),
+      el("label", { className: "check" }, published, "Show in the app")),
+    el("h2", { textContent: "Classes" }), names, classes,
+    el("div", { className: "row" }, button("Add class", () => { addClass(null); dirty = true; }),
+      event ? button("Delete event", async () => {
+        if (!confirm(`Delete ${event.name}, with its lineups and scores? This can't be undone.`)) return;
+        await run(db.from("events").delete().eq("id", event.id));
+        await listView();
+        say("Event deleted.");
+      }, "danger") : null));
+}
+
+function scoresView(event) {
+  const cards = event.contests.filter(c => c.entries.length).map(contest => {
+    const inputs = contest.entries.map(entry => {
+      const input = el("input", { type: "number", min: 0, max: 100, step: "0.001", inputMode: "decimal", value: entry.score ?? "" });
+      return { entry, input };
+    });
+    let saved = inputs.map(({ input }) => input.value).join();
+    async function save() {
+      const scores = {};
+      for (const { entry, input } of inputs) {
+        if (!input.checkValidity()) { input.focus(); throw new Error(`Check the score for ${entry.ensembles.name}. Use 0 to 100, with up to 3 decimals.`); }
+        if (input.value !== "") scores[entry.ensembles.id] = Number(input.value);
+      }
+      const blank = inputs.length - Object.keys(scores).length;
+      if (blank && !confirm(blank === inputs.length ? `Clear all scores for ${contest.name}?`
+        : `${blank} in ${contest.name} have no score and will count as not performing. Save anyway?`)) return;
+      await run(db.rpc("save_scores", { p_contest_id: contest.id, p_scores: scores }));
+      for (const { entry } of inputs) entry.score = scores[entry.ensembles.id] ?? null;
+      saved = inputs.map(({ input }) => input.value).join();
+      dirty = cards.some(c => c.isDirty());
+      say(`${contest.name} scores saved.${event.published ? " They're live in the app." : ""}`);
+    }
+    const node = el("div", { className: "card" }, el("strong", { textContent: contest.name }),
+      ...inputs.map(({ entry, input }) => el("label", { className: "score" }, entry.ensembles.name, input)),
+      el("div", { className: "row" }, button("Save scores", save, "main")));
+    return { node, isDirty: () => inputs.map(({ input }) => input.value).join() !== saved };
+  });
+  show(`${event.name} scores`, [back(), button("Edit event", () => { if (canLeave()) { say(""); editView(event); } })],
+    ...cards.map(c => c.node));
+}
+
+(async () => {
+  if (!CONFIG.url || !CONFIG.publishableKey) {
+    return show("Corps Picks Admin", [], el("p", { textContent: "Add your Supabase URL and publishable key near the top of this file, then reload." }));
+  }
+  db = supabase.createClient(CONFIG.url, CONFIG.publishableKey);
+  try {
+    const { session } = await run(db.auth.getSession());
+    session ? await listView() : signInView();
+  } catch (error) { signInView(); say(error.message, true); }
+})();
+</script>
+</body>
+</html>
