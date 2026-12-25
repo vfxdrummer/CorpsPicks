@@ -151,10 +151,11 @@ struct AccountView: View {
             .navigationTitle("Your Account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Delete your account?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            .alert("Delete your account?", isPresented: $isConfirmingDelete) {
                 Button("Delete Account", role: .destructive) {
                     Task { await deleteAccount() }
                 }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Your picks, points and league memberships are erased. This can't be undone. Leagues you own pass to another player. Apple will ask you to confirm it's you.")
             }

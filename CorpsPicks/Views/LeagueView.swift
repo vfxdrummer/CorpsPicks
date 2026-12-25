@@ -85,32 +85,35 @@ struct LeagueView: View {
                 }
             }
         }
-        .confirmationDialog("Leave \(league.name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+        .alert("Leave \(league.name)?", isPresented: $isConfirmingLeave) {
             Button("Leave League", role: .destructive) {
                 Task { if await player.leave(league) { dismiss() } else { loadError = player.errorMessage } }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text(league.members == 1 ? "You're the only player, so the league will be deleted."
                  : league.isOwner ? "Your picks stay yours. The league passes to its longest-standing player."
                  : "Your picks stay yours, and you can rejoin with the code.")
         }
-        .confirmationDialog("Remove \(removing?.displayName ?? "player")?",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { row in
+        .alert("Remove \(removing?.displayName ?? "player")?",
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { row in
             Button("Remove Player", role: .destructive) {
                 Task {
                     if await player.remove(row, from: league) { await load() } else { loadError = player.errorMessage }
                 }
             }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("The league gets a new code, so they can't rejoin with the old one.")
         }
-        .confirmationDialog("Block \(blocking?.displayName ?? "player")?",
-                            isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }),
-                            titleVisibility: .visible, presenting: blocking) { row in
+        .alert("Block \(blocking?.displayName ?? "player")?",
+               isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }),
+               presenting: blocking) { row in
             Button("Block Player", role: .destructive) {
                 Task { if await player.block(row, in: league) { await load() } else { loadError = player.errorMessage } }
             }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("You won't see their name, and they can't join leagues you own. They aren't told. You can unblock them in Your Account.")
         }

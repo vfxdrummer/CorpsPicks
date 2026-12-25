@@ -244,9 +244,28 @@ struct CardButtonStyle: ButtonStyle {
     }
 }
 
+/// On iPad, keeps scrolling content in a centered column that's comfortable to read.
+private struct ReadableColumn: ViewModifier {
+    static let width: CGFloat = 720
+    @State private var margin: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, margin > 0 ? margin : nil, for: .scrollContent)
+            .background {
+                GeometryReader { space in
+                    Color.clear.onChange(of: space.size.width, initial: true) { _, width in
+                        margin = max(0, (width - Self.width) / 2)
+                    }
+                }
+            }
+    }
+}
+
 extension View {
     func nightBackground() -> some View {
-        background(Color.night.ignoresSafeArea())
+        modifier(ReadableColumn())
+            .background(Color.night.ignoresSafeArea())
             .toolbarBackground(Color.night, for: .navigationBar)
             .foregroundStyle(Color.chalk)
     }
