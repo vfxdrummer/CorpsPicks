@@ -1,5 +1,7 @@
 # Corps Picks and Supabase
 
+The iPhone and iPad app is in `ios/` (open `ios/CorpsPicks.xcodeproj`). `supabase/`, `admin/`, `web/` and `art/` are shared with the Android app to come.
+
 The "Corps Picks" project is created, the database is installed, and the app and admin page are connected to it.
 
 Left to do:
@@ -13,7 +15,7 @@ Left to do:
 3. Double-click `admin/index.html`, sign in, and add an event. Tick **Show in the app** and save.
 
 To see every screen with made-up events, set `useSampleData` to `true` in `AppConfig`
-(`CorpsPicks/Core/SupabaseEventService.swift`). Release builds ignore it.
+(`ios/CorpsPicks/Core/SupabaseEventService.swift`). Release builds ignore it.
 
 Never put the secret key in the app or the admin page. The publishable key is fine.
 
@@ -38,4 +40,4 @@ Keep the `.p8` file out of this project folder and out of git. Admin accounts ca
 
 ## Scoring rules
 
-The rules live in two places that must match: `Core/Scoring.swift` and `private.pick_points` in the leagues migration.
+The rules live in two places that must match: `ios/CorpsPicks/Core/Scoring.swift` and `private.pick_points` in the leagues migration.
