@@ -1,6 +1,6 @@
 # Corps Picks and Supabase
 
-The iPhone and iPad app is in `ios/` (open `ios/CorpsPicks.xcodeproj`). `supabase/`, `admin/`, `web/` and `art/` are shared with the Android app to come.
+The iPhone and iPad app is in `ios/` (open `ios/CorpsPicks.xcodeproj`). The Android app is in `android/` (see `android/SETUP.md`). They share `supabase/`, `admin/`, `web/` and `art/`.
 
 The "Corps Picks" project is created, the database is installed, and the app and admin page are connected to it.
 
